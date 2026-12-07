@@ -11,7 +11,7 @@
 3. 截图和 reload 只发生在小红书页面上（说明页从不被截图/刷新）；
 4. 说明页任何一步失败时，登录流程照常返回结果。
 
-另外做两个轻量的内容断言：说明页 HTML 不含图片和外链；console.html 加了
+另外做几个轻量的内容断言：说明页 HTML 不含外链、二维码以 data: 地址传入；console.html 加了
 弹窗提示行。红线自查：编号全部由代码拼出的虚构数据，不访问网络。
 
 用法：
@@ -28,7 +28,7 @@ from test_scan import (EXPLORE_URL, FakeContext, FakeClock, FakePlaywright,
                        PID, instant_sleep)
 
 from xhs_wiki import scan
-from xhs_wiki.scan import LOGIN_GUIDE_HTML, login_flow
+from xhs_wiki.scan import LOGIN_GUIDE_HTML, login_flow, render_login_guide
 
 
 # 已登录剧本：login_flow 打开首页 → 弹说明页 → 识别出已登录 → 直接返回。
@@ -67,31 +67,70 @@ class LoginGuideTests(unittest.TestCase):
         self.assertEqual(context.pages[0].front_count, 0)
 
     def test_guide_page_content_is_local_html(self):
-        # 说明页用 set_content 写入本地 HTML：标题和三句正文都在，
-        # 且没有任何图片和外链（不访问任何网址）。
+        # 说明页用 set_content 写入本地 HTML：回答「为什么弹出、要做什么、
+        # 不处理会怎样」，并说明控制台上是同一个码；不访问任何网址。
         _result, context = self.run_login(dict(LOGGED_IN_SCRIPT))
         html = context.pages[1].set_content_html
         self.assertIsNotNone(html, '说明页必须用 set_content 写入内容')
-        self.assertIs(html, LOGIN_GUIDE_HTML)
-        self.assertIn('XHS Wiki · 登录专用窗口', html)
-        for sentence in ('请回到浏览器里的 XHS Wiki 控制台，用小红书 App 扫控制台上的二维码。',
-                         '这个窗口是登录要用的，请不要关闭；扫码成功后它会自动关闭。',
-                         '旁边的小红书标签页不用管。'):
+        self.assertEqual(html, render_login_guide(1))
+        for sentence in ('<title>XHS Wiki · 登录小红书</title>',
+                         'XHS Wiki 需要登录你的小红书账号，才能读取收藏并整理新内容。',
+                         '使用「扫一扫」',
+                         '扫描<b>下方二维码</b>，并在手机上确认登录。',
+                         '本窗口<b>自动关闭</b>，无需其他操作。',
+                         '暂不登录可直接关闭本窗口，XHS Wiki 稍后会再次提醒。',
+                         '控制台上显示的是同一个二维码，扫描任意一处均可。'):
             self.assertIn(sentence, html)
-        self.assertNotIn('<img', html)
+        # 最长保留分钟数已填入脚本，占位符不残留
+        self.assertIn('Date.now() + 1 * 60000', html)
+        self.assertNotIn('__MAX_MINUTES__', html)
+        # 不访问任何网址：没有外链、没有 http 地址
         self.assertNotIn('href', html)
         self.assertNotIn('http', html)
 
+    def test_render_login_guide_only_takes_numbers(self):
+        self.assertIn('Date.now() + 30 * 60000', render_login_guide(30))
+        with self.assertRaises(ValueError):
+            render_login_guide('30; alert(1)')
+
+    def test_qr_shown_in_guide_and_withdrawn_on_reload(self):
+        # 截到二维码后，同一张图以 data: 地址显示到说明页；小红书页面刷新换码前，
+        # 说明页先撤下旧码。截图内容是假数据（FakeElement 写入的字节）。
+        script = {'url': EXPLORE_URL, 'has_login_ui': True, 'me_text': '',
+                  'cards': [], 'has_qr': True}
+
+        class StepClock:
+            def __init__(self):
+                self.now = 1000.0
+
+            def __call__(self):
+                self.now += 40.0
+                return self.now
+
+        context = FakeContext(script)
+        result = login_flow(user_data_dir=self.root / 'browser-profile',
+                            qr_path=self.qr, max_minutes=5,
+                            playwright_entry=lambda: FakePlaywright(context),
+                            sleep=instant_sleep, clock=StepClock())
+        self.assertEqual(result['result'], 'timeout')
+        guide = context.pages[1]
+        shown = [arg for expr, arg in guide.eval_args if '__xhsShowQr' in expr]
+        self.assertTrue(shown, '截到的二维码必须显示到说明页上')
+        self.assertTrue(all(s.startswith('data:image/png;base64,') for s in shown))
+        self.assertTrue(any('__xhsQrExpired' in expr for expr in guide.eval_log))
+        # 小红书页面从不接收说明页的脚本调用
+        self.assertFalse(any('__xhsShowQr' in expr for expr in context.pages[0].eval_log))
+
     def test_window_bounds_cdp_params(self):
         # 窗口缩小的 CDP 参数：恰好一个会话，先查窗口（windowId=7 是假会话
-        # 固定返回的），再设 left=40/top=40/width=520/height=400。
+        # 固定返回的），再设 left=40/top=40/width=520/height=720（放得下二维码）。
         _result, context = self.run_login(dict(LOGGED_IN_SCRIPT))
         self.assertEqual(len(context.cdp_sessions), 1)
         self.assertEqual(context.cdp_sessions[0].commands, [
             ('Browser.getWindowForTarget', None),
             ('Browser.setWindowBounds', {
                 'windowId': 7,
-                'bounds': {'left': 40, 'top': 40, 'width': 520, 'height': 400}}),
+                'bounds': {'left': 40, 'top': 40, 'width': 520, 'height': 720}}),
         ])
 
     def test_guide_happens_after_goto(self):
@@ -215,10 +254,9 @@ class GuideHtmlTests(unittest.TestCase):
         self.assertNotIn('_minimize_window', source)
 
     def test_console_html_mentions_popup_window(self):
-        # 控制台扫码处要提示用户"会弹出一个登录专用小窗口，不用管它"。
+        # 控制台扫码处要说明：弹出的窗口里是同一个二维码，扫哪个都行。
         import xhs_wiki.runner as runner_module
         html = (Path(runner_module.__file__).resolve().parent
                 / 'web' / 'console.html').read_text('utf-8')
-        self.assertIn('同时会弹出一个写着「登录专用窗口」的小窗口，'
-                      '不用管它，扫这里的二维码就行；登录成功后它会自动关闭。',
-                      html)
+        self.assertIn('同时会弹出一个「登录小红书」窗口，里面是同一个二维码，'
+                      '扫描任意一处均可；登录成功后窗口自动关闭。', html)

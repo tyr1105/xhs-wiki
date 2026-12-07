@@ -13,6 +13,7 @@
 blocked，不尝试任何绕过；除 items 里的 signed_url 外，返回值和"日志"（repr）
 都不带任何链接或签名参数。
 """
+import base64
 import json
 import os
 import re
@@ -636,23 +637,30 @@ def _launch_context(playwright, user_data_dir, headless):
         locale='zh-CN', viewport={'width': 1280, 'height': 900})
 
 
-# 登录说明页的完整 HTML。为什么要有它：扫码时会弹出一个完整的小红书
-# 网页窗口，用户分不清该扫控制台里的二维码还是窗口里的。曾经试过用 CDP 把窗口
-# 最小化，但在真机（macOS）上实测发现 Browser.setWindowBounds 的
-# windowState="minimized" 在 macOS 上根本不生效（调用不报错，窗口却一直可见），
-# 把窗口挪到屏幕外也会被系统拉回来。可行做法（本文件采用）：小红书页面照常
-# 打开、留在后台标签，另开一个前台标签显示这张说明页，再把窗口缩小成小窗口。
+# 登录说明页的完整 HTML。为什么要有它：扫码时必须弹出一个带窗口的 Chrome
+# （无窗口会被小红书风控拦），完整的小红书网页会让用户不知道该做什么。曾经试过
+# 用 CDP 把窗口最小化，但在真机（macOS）上实测 Browser.setWindowBounds 的
+# windowState="minimized" 根本不生效，挪到屏幕外也会被系统拉回来。所以：小红书
+# 页面照常打开、留在后台标签，另开一个前台标签显示这张说明页。
 #
-# 内容约束：纯本地 HTML（set_content 直接写入，不访问任何网址）、不放图片和
-# 外链、浅色背景居中排版；三句话告诉用户"扫控制台上的码、别关这个窗口、
-# 旁边的小红书标签不用管"。
+# 第二版（v0.4.1）：说明页**直接显示二维码**。第一版只写了「回控制台扫码」，
+# 而登录过期时窗口是服务自动弹出的，用户多半没开控制台，看到的是一页没有
+# 二维码的说明，不知道该做什么。现在说明页回答三件事：
+#   1. 为什么弹出来（需要登录小红书才能继续整理收藏）；
+#   2. 要做什么（三步：打开 App 扫一扫 → 扫下方二维码并确认 → 窗口自动关闭）；
+#   3. 不处理会怎样（几点自动关闭；暂不登录可关窗口，稍后会再次提醒）。
+# 控制台上显示的是同一张截图，扫任意一处都可以，页面上明确写出，避免「该扫哪个」。
+#
+# 内容约束：纯本地 HTML（set_content 直接写入，不访问任何网址、不放外链）；
+# 二维码由 login_flow 截图后以 data: 地址（图片内容直接编码在字符串里，不经网络）
+# 通过 window.__xhsShowQr 塞进页面。__MAX_MINUTES__ 由 render_login_guide 替换。
 LOGIN_GUIDE_HTML = """<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>XHS Wiki · 登录专用窗口</title>
+<title>XHS Wiki · 登录小红书</title>
 <style>
-  /* 说明页样式：浅色背景、中文无衬线字体、整体居中，只求清楚不求好看。 */
+  /* 浅色背景、中文无衬线字体、整体居中；窗口约 520×720，内容按这个尺寸排。 */
   body {
     margin: 0;
     min-height: 100vh;
@@ -660,61 +668,137 @@ LOGIN_GUIDE_HTML = """<!DOCTYPE html>
     align-items: center;
     justify-content: center;
     background: #f7f7f5;
-    color: #333;
+    color: #222;
     font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
                  "Helvetica Neue", Arial, sans-serif;
   }
-  main { max-width: 420px; padding: 24px; text-align: center; }
-  h1 { font-size: 18px; margin: 0 0 16px; }
-  p { font-size: 14px; line-height: 1.8; margin: 8px 0; }
+  main { width: 400px; padding: 20px 24px; }
+  h1 { font-size: 20px; margin: 0 0 6px; text-align: center; }
+  .lead { font-size: 13px; color: #555; text-align: center; margin: 0 0 16px; line-height: 1.7; }
+  ol { margin: 0 0 14px; padding-left: 22px; font-size: 14px; line-height: 1.9; }
+  ol b { font-weight: 600; }
+  /* 二维码区：固定 200×200，图片没到之前显示文字占位。 */
+  .qr { width: 200px; height: 200px; margin: 0 auto; border: 1px solid #ddd;
+        background: #fff; display: flex; align-items: center; justify-content: center; }
+  .qr img { width: 184px; height: 184px; display: none; }
+  .qr p { font-size: 13px; color: #888; margin: 0; padding: 0 16px; text-align: center; line-height: 1.7; }
+  .meta { font-size: 12px; color: #888; text-align: center; margin: 8px 0 14px; }
+  .note { font-size: 12px; color: #666; line-height: 1.8; margin: 0;
+          border-top: 1px solid #e4e4e0; padding-top: 10px; }
 </style>
 </head>
 <body>
   <main>
-    <h1>XHS Wiki · 登录专用窗口</h1>
-    <p>请回到浏览器里的 XHS Wiki 控制台，用小红书 App 扫控制台上的二维码。</p>
-    <p>这个窗口是登录要用的，请不要关闭；扫码成功后它会自动关闭。</p>
-    <p>旁边的小红书标签页不用管。</p>
+    <h1>登录小红书</h1>
+    <p class="lead">XHS Wiki 需要登录你的小红书账号，才能读取收藏并整理新内容。</p>
+    <ol>
+      <li>打开手机上的<b>小红书 App</b>，使用「扫一扫」。</li>
+      <li>扫描<b>下方二维码</b>，并在手机上确认登录。</li>
+      <li>登录成功后，本窗口<b>自动关闭</b>，无需其他操作。</li>
+    </ol>
+    <div class="qr"><img id="qr" alt="小红书登录二维码"><p id="qr-text">正在获取二维码……</p></div>
+    <p class="meta" id="meta">二维码每 15 秒自动更新。</p>
+    <p class="note">
+      本窗口将于 <b id="deadline">—</b> 自动关闭。暂不登录可直接关闭本窗口，XHS Wiki 稍后会再次提醒。<br>
+      控制台上显示的是同一个二维码，扫描任意一处均可。旁边的小红书标签页供登录使用，无需操作。
+    </p>
   </main>
+<script>
+  // 本窗口最长保留的分钟数（login_flow 的 max_minutes），算出「几点自动关闭」。
+  (function () {
+    var end = new Date(Date.now() + __MAX_MINUTES__ * 60000);
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    document.getElementById('deadline').textContent =
+      pad(end.getHours()) + ':' + pad(end.getMinutes());
+  })();
+  // login_flow 每截到一张新二维码就调用它：显示图片、写上更新时间。
+  window.__xhsShowQr = function (src) {
+    var img = document.getElementById('qr');
+    img.src = src;
+    img.style.display = 'block';
+    document.getElementById('qr-text').style.display = 'none';
+    var now = new Date();
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    document.getElementById('meta').textContent = '二维码每 15 秒自动更新，最近更新于 ' +
+      pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds()) + '。';
+  };
+  // 小红书页面刷新换码时调用（二维码过期、停留太久或没找到二维码）：先撤下旧码，避免扫到已失效的码。
+  window.__xhsQrExpired = function () {
+    document.getElementById('qr').style.display = 'none';
+    var text = document.getElementById('qr-text');
+    text.textContent = '正在获取新的二维码……';
+    text.style.display = 'block';
+  };
+</script>
 </body>
 </html>
 """
 
 
-def _show_login_guide(context, page):
+def render_login_guide(max_minutes):
+    """生成说明页 HTML：把「本窗口最长保留几分钟」填进页面脚本。
+
+    只接受数字（int() 转换），保证填进脚本的不会是任意文字。"""
+    return LOGIN_GUIDE_HTML.replace('__MAX_MINUTES__', str(int(max_minutes)))
+
+
+def _show_login_guide(context, page, max_minutes=30):
     """扫码登录时的"说明页 + 小窗口"（替代已证实无效的窗口最小化）。
 
     在小红书页面 goto 之后调用，做三件事：
-    1. 用 CDP（Chrome DevTools 协议，浏览器暴露的调试控制协议）把窗口缩小：
+    1. 用 CDP（Chrome DevTools 协议，浏览器暴露的调试控制协议）调整窗口：
        先 ``Browser.getWindowForTarget`` 拿 windowId，再 ``Browser.setWindowBounds``
-       设成 left=40/top=40/width=520/height=400。实测 macOS 会把窗口自动放大到
-       约 500×375，所以 520×400 就是能设到的接近最小的尺寸；
+       设成 left=40/top=40/width=520/height=720——高度要放得下说明文字和二维码；
     2. ``context.new_page()`` 开一个新标签（说明页），用 ``set_content`` 写入
-       本地 HTML——**不访问任何网址**，只是显示文字；
+       本地 HTML——**不访问任何网址**；
     3. ``bring_to_front()`` 把说明页切到前台，小红书页面留在后台标签。
        页面用 viewport 固定成 1280×900，所以缩小窗口不影响它的布局和截图；
        Playwright 的截图不会把后台标签切到前台（已核对驱动源码），后台标签
        也不会被降频（启动参数默认关了后台限速）。
 
-    返回说明页对象（调用方不需要用它做什么，说明页随 context.close() 一起
-    关闭）。任何一步失败都只打印一条 ``warning: login_guide_failed`` 并返回
-    None——说明页只是体验优化，绝不能因为它让登录走不下去。截图、刷新、
-    登录检测始终只针对小红书页面对象，绝不对说明页做截图或刷新。
+    返回说明页对象，login_flow 用它显示二维码（_guide_show_qr）。任何一步失败
+    都只打印一条 ``warning: login_guide_failed`` 并返回 None——说明页只是体验
+    优化，绝不能因为它让登录走不下去。截图、刷新、登录检测始终只针对小红书
+    页面对象，绝不对说明页做截图或刷新。
     """
     try:
         session = context.new_cdp_session(page)
         window = session.send('Browser.getWindowForTarget')
         session.send('Browser.setWindowBounds', {
             'windowId': window['windowId'],
-            'bounds': {'left': 40, 'top': 40, 'width': 520, 'height': 400},
+            'bounds': {'left': 40, 'top': 40, 'width': 520, 'height': 720},
         })
         guide = context.new_page()
-        guide.set_content(LOGIN_GUIDE_HTML)
+        guide.set_content(render_login_guide(max_minutes))
         guide.bring_to_front()
         return guide
     except Exception:
         print('warning: login_guide_failed', flush=True)
         return None
+
+
+def _guide_show_qr(guide, qr_path):
+    """把刚截到的二维码显示到说明页上（以 data: 地址传入，不经网络、不落新文件）。
+
+    说明页不存在（打开失败）或这一步出任何错都忽略：控制台上照样有这张码，
+    登录流程不受影响。"""
+    if guide is None:
+        return
+    try:
+        data = base64.b64encode(Path(qr_path).read_bytes()).decode('ascii')
+        guide.evaluate('src => window.__xhsShowQr(src)', 'data:image/png;base64,' + data)
+    except Exception:
+        pass
+
+
+def _guide_qr_expired(guide):
+    """小红书页面刷新换码时，先撤下说明页上的旧码。出错忽略（理由同上）。"""
+    if guide is None:
+        return
+    try:
+        guide.evaluate('() => window.__xhsQrExpired()')
+    except Exception:
+        pass
 
 
 def _result(status, visible, nominal, reason, items):
@@ -802,7 +886,7 @@ def login_flow(user_data_dir, qr_path, max_minutes=30,
                 # 开（不开会被风控拦），但完整窗口会和控制台里的二维码抢注意
                 # 力，所以缩小窗口并让说明页占前台、小红书页面留在后台标签。
                 # 说明页失败只当没发生，登录流程照常继续。
-                _show_login_guide(context, page)
+                guide = _show_login_guide(context, page, max_minutes)
                 page_opened = clock()  # 当前这页是几点打开的（用来算"停留满 120 秒"）
 
                 # 首页的三种稳定状态：被拦截 / 有登录弹窗 / 已登录。
@@ -813,7 +897,9 @@ def login_flow(user_data_dir, qr_path, max_minutes=30,
                                             state['has_login_ui']))
 
                 def reload_and_settle():
-                    """刷新页面并重新等渲染完（二维码过期/停留太久时用）。"""
+                    """刷新页面并重新等渲染完（二维码过期/停留太久时用）。
+                    刷新前先撤下说明页上的旧码，免得用户扫到已失效的码。"""
+                    _guide_qr_expired(guide)
                     page.reload(timeout=60000, wait_until='domcontentloaded')
                     _wait_for_state(page, clock, sleep, done=settled)
 
@@ -876,6 +962,8 @@ def login_flow(user_data_dir, qr_path, max_minutes=30,
                             else:
                                 os.replace(tmp_path, qr_path)
                                 last_shot = now
+                                # 同一张码也显示在弹出窗口的说明页上，弹出来就能扫。
+                                _guide_show_qr(guide, qr_path)
                     sleep(3)
                 return {'result': 'timeout', 'profile_url': None}
             finally:
