@@ -132,6 +132,7 @@ class FakePage:
         self.count_reads = 0          # 读卡片数量的次数（模拟列表慢慢渲染）
         self.scroll_backs = 0         # 执行"往回拉一下"滚动的次数
         self.eval_log = []            # 每次 evaluate 的表达式，供测试断言先后顺序
+        self.eval_args = []           # 带参数的 evaluate：(表达式, 参数)
         self.reload_count = 0
         self.goto_kwargs = {}
         self.reload_kwargs = {}
@@ -146,8 +147,11 @@ class FakePage:
         self.goto_kwargs = kwargs
         self.url = self.script.get('url', url)
 
-    def evaluate(self, expression):
+    def evaluate(self, expression, arg=None):
         self.eval_log.append(expression)
+        if arg is not None:
+            # 带参数的求值只有说明页用（把二维码 data: 地址传给页面脚本），记下来供断言。
+            self.eval_args.append((expression, arg))
         if self.script.get('fail_on') and self.script['fail_on'] in expression:
             raise RuntimeError('page exploded')
         # 数当前列表里的卡片数。剧本可以用 card_counts 给出一串读数
