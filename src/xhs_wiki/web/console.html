@@ -477,7 +477,7 @@ let limitTouched=false;
    测试结果、失败原因、停止原因里出现的内部代码都先查这张表；表里没有
    的代码原样显示（宁可看到生代码，也不猜一个可能错误的解释）。 */
 const CODE_LABELS={
-  xhs_download_blocked:'连续几条笔记下载失败，可能被平台限制了，已暂停本轮下载；下一次定时运行会再试',
+  xhs_download_blocked:'连续几条笔记下载失败，已暂停本轮下载；原因可能是平台限制，也可能是下载组件与小红书页面不兼容。下一次定时运行会再试；连续几天失败，请升级 XHS Wiki',
   /* ---- 模型提供方的测试结果（llm/*.py 的 check() 和错误代码） ---- */
   claude_code_logged_in:'Claude Code 已登录，可以使用',
   codex_logged_in:'Codex 已登录，可以使用',

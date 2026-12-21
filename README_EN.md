@@ -643,7 +643,7 @@ Thanks to the following components, models and the optional LLM Wiki app. For co
 
 | Component or model | Source | License basis |
 |---|---|---|
-| XHS-Downloader 2.8 | [JoeanAmier/XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader) | GPL-3.0 |
+| XHS-Downloader 2.9 | [JoeanAmier/XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader) | GPL-3.0 |
 | Playwright | [Microsoft/playwright-python](https://github.com/Microsoft/playwright-python) | Apache-2.0 |
 | PyObjC Vision bindings | [ronaldoussoren/pyobjc](https://github.com/ronaldoussoren/pyobjc) | MIT; macOS Vision itself is a system component |
 | faster-whisper | [SYSTRAN/faster-whisper](https://github.com/SYSTRAN/faster-whisper) | MIT |

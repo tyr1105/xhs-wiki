@@ -621,7 +621,7 @@ bash uninstall.sh
 
 | 组件或模型 | 来源 | 许可证依据 |
 |---|---|---|
-| XHS-Downloader 2.8 | [JoeanAmier/XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader) | GPL-3.0 |
+| XHS-Downloader 2.9 | [JoeanAmier/XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader) | GPL-3.0 |
 | Playwright | [Microsoft/playwright-python](https://github.com/Microsoft/playwright-python) | Apache-2.0 |
 | PyObjC Vision 接口 | [ronaldoussoren/pyobjc](https://github.com/ronaldoussoren/pyobjc) | MIT；macOS Vision 本身是系统组件 |
 | faster-whisper | [SYSTRAN/faster-whisper](https://github.com/SYSTRAN/faster-whisper) | MIT |

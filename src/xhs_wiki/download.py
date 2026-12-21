@@ -84,18 +84,37 @@ def _default_http_get(url: str) -> bytes:
         return response.read()
 
 
-def _load_xhs_class(vendor_dir: Path):
-    """把 XHS-Downloader 2.8 的目录加进 sys.path，返回它的 XHS 类。
+def _version_key(path: Path) -> tuple:
+    """组件目录名末尾的版本号转成可比较的数字元组：XHS-Downloader-2.10 → (2, 10)。
 
-    术语：XHS-Downloader 是第三方开源下载组件（安装时会
-    放到 APP_HOME/vendor/XHS-Downloader-2.8）。它提供 ``from source import XHS`` 的
-    Python 接口。
+    直接按文字排序时 "2.10" 会排在 "2.9" 前面；无法识别的版本号当作 (0,)。"""
+    try:
+        return tuple(int(part) for part in path.name.rsplit("-", 1)[-1].split("."))
+    except ValueError:
+        return (0,)
+
+
+def _load_xhs_class(vendor_dir: Path):
+    """把 XHS-Downloader 的目录加进 sys.path，返回它的 XHS 类。
+
+    术语：XHS-Downloader 是第三方开源下载组件（安装时会放到
+    APP_HOME/vendor/XHS-Downloader-<版本>，版本由 assets_manifest.json 指定）。
+    它提供 ``from source import XHS`` 的 Python 接口。
     """
     # vendor_dir 可能是 vendor 根目录（APP_HOME/vendor，runner 传的是它），也可能直接是
-    # XHS-Downloader-2.8 目录本身；源码包解压后 source 包在子目录里，两种都要能找到
+    # 组件目录本身；源码包解压后 source 包在子目录里，两种都要能找到
     # （只加 vendor 根目录会报 No module named 'source'）。
+    # 顺序：目录本身 → 清单指定的版本 → 其余版本按版本号从新到旧。
+    # 为什么清单版本优先：升级后旧版目录可能还在（例如删除失败），按名字排序会
+    # 先拿到 2.8 而不是 2.9；旧版读不懂小红书新的页面数据，每条下载都会失败。
     root = Path(vendor_dir)
-    candidates = [root] + sorted(root.glob("XHS-Downloader-*"))
+    try:
+        from .assets import load_manifest
+        wanted = [root / load_manifest()["xhs_downloader"]["extract_dir"]]
+    except Exception:
+        wanted = []
+    others = sorted(root.glob("XHS-Downloader-*"), key=_version_key, reverse=True)
+    candidates = [root] + wanted + others
     target = next((c for c in candidates if (c / "source" / "__init__.py").is_file()), root)
     path = str(target)
     if path not in sys.path:
@@ -327,7 +346,7 @@ def download_note(note_id: str, signed_url: str, dest_dir, *, vendor_dir=None,
     - note_id：24 位十六进制的笔记 ID（台账里的主键）；
     - signed_url：带 xsec_token 的签名链接，只在调用下载器时使用，不进任何输出；
     - dest_dir：这条笔记的工作目录（APP_HOME/work/<note_id>/），媒体落在 media/ 下；
-    - vendor_dir：XHS-Downloader 2.8 的目录（默认 None 时必须提供 xhs_factory）；
+    - vendor_dir：XHS-Downloader 的目录（默认 None 时必须提供 xhs_factory）；
     - xhs_factory / http_get / ffprobe：注入点，测试时换成假替身，不访问网络。
 
     返回：

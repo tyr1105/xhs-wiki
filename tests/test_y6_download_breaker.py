@@ -16,8 +16,8 @@ from test_runner import FIXED_NOW, FakeEngine, Rig, fake_items, nid
 
 BLOCKED = "xhs_download_blocked"
 BLOCKED_TITLE = (
-    "连续几条笔记下载失败，可能被平台限制了，已暂停本轮下载；"
-    "下一次定时运行会再试"
+    "连续几条笔记下载失败，已暂停本轮下载；原因可能是平台限制，也可能是下载组件与小红书页面不兼容。"
+    "下一次定时运行会再试；连续几天失败，请升级 XHS Wiki"
 )
 
 

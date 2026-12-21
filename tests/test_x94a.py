@@ -325,6 +325,24 @@ class LoadXhsClassTests(unittest.TestCase):
         cls = download._load_xhs_class(self.vendor / 'XHS-Downloader-2.8')
         self.assertEqual(cls.VERSION, 'fictional')
 
+    def test_manifest_version_wins_over_older_directory(self):
+        # 升级后旧版目录还在时，必须加载清单指定的版本，而不是按名字排在前面的旧版。
+        from xhs_wiki import assets
+        wanted = assets.load_manifest()['xhs_downloader']['extract_dir']
+        source_dir = self.vendor / wanted / 'source'
+        source_dir.mkdir(parents=True)
+        (source_dir / '__init__.py').write_text(
+            'class XHS:\n    VERSION = "wanted"\n', encoding='utf-8')
+        sys.modules.pop('source', None)
+        cls = download._load_xhs_class(self.vendor)
+        self.assertEqual(cls.VERSION, 'wanted')
+
+    def test_version_key_compares_numbers(self):
+        # 按数字比较版本号：2.10 比 2.9 新（按文字排序会弄反）。
+        key = download._version_key
+        self.assertGreater(key(Path('XHS-Downloader-2.10')), key(Path('XHS-Downloader-2.9')))
+        self.assertEqual(key(Path('XHS-Downloader-beta')), (0,))
+
 
 class DefaultAsrModelTests(unittest.TestCase):
     """store 的默认语音模型必须和安装脚本默认下载的一致。"""

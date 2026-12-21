@@ -258,9 +258,12 @@ def _cmd_doctor(args, deps_factory=None) -> int:
         _check("PyAV", True, "音视频解析组件可用")
 
     # 4. vendor 里的 XHS-Downloader（下载组件，安装脚本放进去并校验）。
-    vendor = next(iter(sorted(config.vendor_dir().glob("XHS-Downloader*"))), None)
-    _check("XHS-Downloader", vendor is not None and vendor.is_dir(),
-           vendor.name if vendor else f"{home / 'vendor'} 下没有")
+    # 只认清单指定的版本：旧版目录在也不算通过（旧版可能读不懂小红书的页面数据）。
+    from . import assets
+    wanted = assets.load_manifest()["xhs_downloader"]["extract_dir"]
+    vendor = config.vendor_dir() / wanted
+    _check("XHS-Downloader", vendor.is_dir(),
+           vendor.name if vendor.is_dir() else f"{home / 'vendor'} 下没有 {wanted}")
 
     # 5. 模型文件（语音模型目录非空）。
     models = config.models_dir()
