@@ -64,6 +64,8 @@ NEEDS_USER_TITLES = {
     "error": "服务运行出错",
     "llm_unavailable": "整理模型不可用，请在控制台检查设置",
     "engine_unavailable": "知识库引擎不可用",
+    "llmwiki_auth_failed": "LLM Wiki 整理用的密钥无效，笔记整理失败；请到 LLM Wiki 设置里更新密钥，之后会自动重新整理",
+    "llmwiki_quota": "模型服务余额不足或计费受限，笔记整理失败；请到模型服务处理，之后会自动重新整理",
 }
 
 # 整理模型（llm.provider）允许的四种提供方：

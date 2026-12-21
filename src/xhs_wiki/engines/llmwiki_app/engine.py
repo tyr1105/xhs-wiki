@@ -320,6 +320,13 @@ class LlmWikiAppEngine:
         self.restored_pages.extend(restored)
         return restored
 
+    def requeue_failed(self, note_id: str, attempt: int) -> bool:
+        """LLM Wiki 放弃整理的一条笔记，让它重新排队（runner 在还有重试次数时调用）。
+
+        做法见 project.mark_source_for_requeue：改写来源文件末尾的标记，应用的
+        来源监视会把失败任务改回待处理。下一次运行的 distill 照常核对结果。"""
+        return project.mark_source_for_requeue(self.kb_root, note_id, attempt)
+
     def _note_state(self, note_id: str) -> str | None:
         """一条来源当前的整理状态：ok（完成且页面都在）/ failed（应用重试
         3 次后放弃）/ None（还没结果，或记录文件暂时读不出来）。
@@ -330,6 +337,8 @@ class LlmWikiAppEngine:
             return None
         entry = cache.get(project.source_rel(note_id))
         current = project.file_sha256(project.source_path(self.kb_root, note_id))
+        if current is None:
+            return "failed"   # 来源文件不在：应用不会整理它，不必等
         if entry is not None and project.cache_entry_complete(
                 self.kb_root, entry, current):
             return "ok"
@@ -417,6 +426,15 @@ class LlmWikiAppEngine:
                     entry = cache.get(rel)
                     current = project.file_sha256(
                         project.source_path(self.kb_root, note_id))
+                    if current is None:
+                        # 来源文件不在 raw/sources/xhs/（例如早期版本导入的
+                        # 笔记放在别的目录，或文件被删）：应用不会整理它，
+                        # 立即判失败。以前会一直等到总时长用完（最多 60
+                        # 分钟），整轮运行被这一条拖住。
+                        per_note[note_id] = {"status": "failed",
+                                             "code": "llmwiki_source_missing"}
+                        pending.remove(note_id)
+                        continue
                     if entry is not None and project.cache_entry_complete(
                             self.kb_root, entry, current):
                         per_note[note_id] = {"status": "ok", "code": None}
