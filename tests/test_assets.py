@@ -228,6 +228,27 @@ class TestInstallDownloader(unittest.TestCase):
         # 压缩包解压完应被清掉。
         self.assertFalse((self.home / "vendor" / "Fake-Downloader-1.0.tar.gz").exists())
 
+    def test_install_removes_older_downloader_versions(self):
+        # 升级场景：vendor 里留着旧版组件目录。新版装好后旧版目录要删掉
+        # （旧版读不懂小红书新的页面数据），vendor 里别的东西不动。
+        http = FakeHTTP()
+        archive_bytes = make_downloader_archive()
+        entry = dict(self.manifest["xhs_downloader"])
+        entry["sha256"] = hashlib.sha256(archive_bytes).hexdigest()
+        self.manifest["xhs_downloader"] = entry
+        http.serve(entry["url"], archive_bytes)
+        old = self.home / "vendor" / "XHS-Downloader-0.1"
+        (old / "source").mkdir(parents=True)
+        other = self.home / "vendor" / "something-else"
+        other.mkdir()
+
+        import unittest.mock as mock
+        with mock.patch.object(assets, "load_manifest",
+                               return_value=self.manifest):
+            assets.install_xhs_downloader(self.home, http=http, uv=lambda args: None)
+        self.assertFalse(old.exists())
+        self.assertTrue(other.is_dir())
+
     def test_install_sha_mismatch_aborts(self):
         import unittest.mock as mock
         entry = dict(self.manifest["xhs_downloader"])

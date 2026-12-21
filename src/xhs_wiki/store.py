@@ -54,7 +54,7 @@ def now_beijing() -> datetime:
 NEEDS_USER_TITLES = {
     "xhs_login": "小红书登录已过期，请在控制台扫码",
     "xhs_blocked": "小红书要求验证或拒绝访问，已暂停",
-    "xhs_download_blocked": "连续几条笔记下载失败，可能被平台限制了，已暂停本轮下载；下一次定时运行会再试",
+    "xhs_download_blocked": "连续几条笔记下载失败，已暂停本轮下载；原因可能是平台限制，也可能是下载组件与小红书页面不兼容。下一次定时运行会再试；连续几天失败，请升级 XHS Wiki",
     # 实际门槛是 10 GiB（runner.MIN_FREE_BYTES / download 的
     # min_free_bytes 都是 10 GiB），文案与代码保持一致。
     "disk_low": "磁盘剩余不足 10 GiB，已暂停下载",

@@ -155,7 +155,7 @@ class TestNotify(NotifyTestBase):
                                now=now, runner=self.runner))
         script = self.runner.calls[0][2]
         self.assertIn('with title "小红书下载暂停"', script)
-        self.assertIn("连续几条笔记下载失败，可能被平台限制了，已暂停本轮下载；下一次定时运行会再试", script)
+        self.assertIn("连续几条笔记下载失败，已暂停本轮下载；原因可能是平台限制，也可能是下载组件与小红书页面不兼容。下一次定时运行会再试；连续几天失败，请升级 XHS Wiki", script)
         self.assertFalse(notify("xhs_download_blocked", self.store,
                                 now=now + timedelta(hours=1), runner=self.runner))
         self.assertEqual(len(self.runner.calls), 1)

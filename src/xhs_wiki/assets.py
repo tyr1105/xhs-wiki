@@ -697,12 +697,12 @@ def install_xhs_downloader(app_home: Path, *, http=None, uv=None,
     vendor.mkdir(parents=True, exist_ok=True, mode=0o700)
 
     # 1. 下载压缩包到 vendor 下（文件名取 URL 末段，固定且无路径分隔符）。
-    archive = vendor / "XHS-Downloader-2.8.tar.gz"
+    archive = vendor / (entry["extract_dir"] + ".tar.gz")
     fetch(entry["url"], archive, sha256=entry["sha256"], http=http,
           progress=progress, downloader=downloader)
 
-    # 2. 解压并核对顶层目录（清单写死 XHS-Downloader-2.8，防止包结构
-    #    变了还静默继续）。
+    # 2. 解压并核对顶层目录（清单写死 extract_dir，例如 XHS-Downloader-2.9，
+    #    防止包结构变了还静默继续）。
     component = vendor / entry["extract_dir"]
     ready_marker = vendor / ".xhs-downloader-ready"
     # 开始改动组件前废弃旧标记，失败后不会把旧标记与新半成品拼成“就绪”。
@@ -733,7 +733,15 @@ def install_xhs_downloader(app_home: Path, *, http=None, uv=None,
             shutil.rmtree(component)
         raise
 
-    # 4. 压缩包已解压校验完毕，删掉省 1 MiB 磁盘（失败不阻断安装）。
+    # 4. 新版装好后删掉 vendor 里其他版本的组件目录（例如升级前的 XHS-Downloader-2.8）。
+    #    为什么要删：旧目录留着，按名字找组件的代码可能拿到旧版；旧版读不懂小红书
+    #    新的页面数据，会让每条下载都失败。只删本工具放进 vendor 的同名前缀目录，
+    #    删除失败不影响新版使用（加载时优先用清单指定的目录）。
+    for old in vendor.glob("XHS-Downloader-*"):
+        if old.is_dir() and old.name != entry["extract_dir"]:
+            shutil.rmtree(old, ignore_errors=True)
+
+    # 5. 压缩包已解压校验完毕，删掉省 1 MiB 磁盘（失败不阻断安装）。
     try:
         archive.unlink(missing_ok=True)
     except OSError:
