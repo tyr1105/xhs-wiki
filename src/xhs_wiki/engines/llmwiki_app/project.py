@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -108,6 +109,37 @@ def render_source(pkg: Package) -> str:
     lines.append(f'source: {q("小红书收藏")}')
     lines.append("---")
     return "\n".join(lines) + "\n\n" + pkg.package_md
+
+
+# 重新整理标记：写在来源文件末尾的一行 HTML 注释（Markdown 渲染时不显示，
+# 模型读到也只是一句说明）。每次重新排队把次数加一，保证文件内容确实变了。
+REQUEUE_MARK_PREFIX = "<!-- xhs-wiki 重新整理："
+REQUEUE_MARK_RE = re.compile(r"\n*<!-- xhs-wiki 重新整理：第 \d+ 次 -->\s*$")
+
+
+def mark_source_for_requeue(kb_root: Path, note_id: str, attempt: int) -> bool:
+    """改写一条来源文件末尾的重新整理标记，让 LLM Wiki 把它重新排队。
+
+    为什么这样能重试：LLM Wiki 的来源监视发现 raw/sources/ 下的文件内容变了，
+    就把它重新加入整理队列；队列里这条的失败任务会被改回「待处理」、重试次数
+    清零（上游 ingest-queue.ts 的 upsertQueuedIngestTask，0.6.13 已核对）。
+    LLM Wiki 自己的接口和 MCP 都没有「重试整理任务」，所以只能走这条路。
+
+    只改末尾那一行标记，正文不动；文件不存在或读写失败返回 False。
+    """
+
+    path = source_path(kb_root, note_id)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return False
+    body = REQUEUE_MARK_RE.sub("", text).rstrip("\n")
+    marked = f"{body}\n\n{REQUEUE_MARK_PREFIX}第 {int(attempt)} 次 -->\n"
+    try:
+        write_source_atomic(path, marked)
+    except OSError:
+        return False
+    return True
 
 
 def write_source_atomic(path: Path, content: str) -> None:

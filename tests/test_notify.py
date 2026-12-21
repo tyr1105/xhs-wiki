@@ -180,6 +180,9 @@ class TestTemplates(unittest.TestCase):
                 "error",
                 "llm_unavailable",
                 "engine_unavailable",
+                # v0.4.3：LLM Wiki 整理的密钥无效、余额不足
+                "llmwiki_auth_failed",
+                "llmwiki_quota",
             },
         )
         for title in TEMPLATES.values():

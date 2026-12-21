@@ -717,7 +717,12 @@ def _run_locked(trigger, deps, run_id, started):
                 # distill 抛出的未预期异常原样上抛，走未预期错误收尾。
                 raise
             if result is not None:
-                _apply_distill(ledger, record, distill_ids, result)
+                _apply_distill(ledger, record, distill_ids, result, engine)
+                # 密钥无效、余额不足：重试解决不了，要用户去模型服务处理。
+                for code in _distill_codes(result) & NEEDS_USER_DISTILL_CODES:
+                    store.add_needs_user(code, "", now=deps.now())
+                    if code not in encountered:
+                        encountered.append(code)
 
         # ---------------- 第 6 步：清理原件 ----------------
         if not pause_seen:
@@ -847,7 +852,37 @@ def _apply_ingest(ledger, record, engine_name, batch, results, ingested_ids,
             record["processed"]["ingest"]["failed"] += 1
 
 
-def _apply_distill(ledger, record, note_ids, result):
+# 整理失败代码里需要用户处理的两种：重试解决不了（见 store.NEEDS_USER_TITLES）。
+NEEDS_USER_DISTILL_CODES = frozenset({"llmwiki_auth_failed", "llmwiki_quota"})
+
+
+def _distill_codes(result) -> set:
+    """distill 结果里各条失败的错误代码（集合）。"""
+    per_note = _result_field(result, "per_note") or {}
+    return {str(v.get("code")) for v in per_note.values()
+            if isinstance(v, dict) and v.get("status") == "failed" and v.get("code")}
+
+
+def _requeue_if_retries_left(ledger, engine, note_id):
+    """整理失败记账后，若笔记还停在 ingested（没用完重试次数），让引擎重新排队。
+
+    为什么需要：LLM Wiki 自己重试 3 次就放弃，任务停在「失败」，不改来源文件
+    它不会再整理；只记失败次数的话，后两次「重试」其实什么都没做。次数上限
+    沿用台账的 MAX_ATTEMPTS（每条最多整理 3 轮），避免无限消耗模型额度。
+    引擎没有 requeue_failed（轻量 Markdown 引擎）时什么都不做。"""
+    requeue = getattr(engine, "requeue_failed", None)
+    if requeue is None:
+        return
+    row = ledger.get(note_id)
+    if not row or row.get("stage") != "ingested":
+        return
+    try:
+        requeue(note_id, int(row.get("attempts") or 0) + 1)
+    except Exception:
+        pass  # 重新排队失败不影响本轮：下一次运行照常核对，次数用完会停在失败
+
+
+def _apply_distill(ledger, record, note_ids, result, engine=None):
     """把 engine.distill 的返回结果按笔记推进到 distilled / 记失败。
 
     返回值形状（接口约定）：
@@ -889,6 +924,7 @@ def _apply_distill(ledger, record, note_ids, result):
             ledger.fail(note_id, "ingested",
                         str(outcome.get("code") or "distill_failed"))
             record["processed"]["distill"]["failed"] += 1
+            _requeue_if_retries_left(ledger, engine, note_id)
 
 
 def _finish(deps, record, encountered, scan_succeeded):

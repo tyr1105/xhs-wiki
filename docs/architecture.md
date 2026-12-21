@@ -189,6 +189,8 @@ v0.4.0 起对接 [nashsu/llm_wiki](https://github.com/nashsu/llm_wiki) 桌面应
 3. `runner` 在处理阶段开头调用 `prepare()`。通过 `pgrep -x llm-wiki` 检查进程；未运行时用参数列表执行 `open -g -j -b com.llmwiki.app` 后台启动，最多等待 60 秒，进程出现后再等 10 秒加载项目。随后规范化 `lastProject.path` 并与 `KB_ROOT` 比较，不一致或读不出就停止本轮、登记「待你处理」，不自动切换项目。关掉窗口可以继续整理，退出应用则不能整理；下次运行的处理阶段会再次尝试启动。
 4. `ingest()` 原子写来源：先在同目录写点开头、`.tmp` 结尾的临时文件，完成后 `os.replace`；字符串用 JSON 双引号转义为合法的 YAML 字符串，避免标题里的引号、换行破坏文件头。已有文件内容相同时不重写。台账引用为 `engine_ref = {"source": "xhs/<note_id>.md", "sha256": "<内容指纹>"}`。
 5. `distill()` 默认每 5 秒读一次 cache 和 queue。先比对来源文件**当前** SHA-256 与 cache 的 `hash`，再确认 `filesWritten` 是列表且列出的每个路径存在；全部满足才在 `per_note` 中记 `ok`。当前实现允许空 `filesWritten` 列表通过，因此不能把通过检查等同于一定新增了页面。未完成的来源只有在队列对应项 `status=failed` 且 `retryCount>=3` 时才记失败；队列原始错误只用于归类，不直接输出。
+   - **自动重新整理**：应用重试 3 次放弃后，`runner` 照常记一次失败；这条若还有重试次数（台账 `attempts` < 3，仍停在 `ingested`），调用 `requeue_failed()` 改写来源文件末尾的一行标记 `<!-- xhs-wiki 重新整理：第 N 次 -->`。应用的来源监视发现内容变化后重新排队，队列里的失败任务改回 `pending`、`retryCount` 清零（上游 `ingest-queue.ts` 的 `upsertQueuedIngestTask`）。下一轮 `distill()` 照常核对。每条最多整理 3 轮，用完停在 `failed:distill`；控制台单条重试会清零次数，下一轮再次重新排队。LLM Wiki 的本机接口和 MCP 都不提供重试整理任务，所以只能改来源文件。
+   - 失败代码为 `llmwiki_auth_failed`、`llmwiki_quota` 时，同时登记「待你处理」：重试解决不了，需要用户更新密钥或处理余额。
 6. 默认总等待时间为条数 × 3 分钟，最少 10 分钟、最多 60 分钟。超时未完成的笔记不写入 `per_note`，由 `runner` 保持 `ingested`，下一轮接着核对。cache/queue 不存在时视为空记录；JSON 损坏或外层形状不识别时按无法判断处理，连续两个轮询周期读不出才在 `errors` 中报告 `llmwiki_record_unreadable`，不据此判成功或删除原件。
 7. `source_exists()` 在清理前再次核对当前来源文件指纹、cache 与 `filesWritten`，不单凭 `engine_ref.sha256` 或本轮结束状态判断成功。待审核建议独立统计，既不拦截完成判定，也不由 xhs-wiki 自动接受或拒绝。
 
@@ -204,9 +206,10 @@ v0.4.0 起对接 [nashsu/llm_wiki](https://github.com/nashsu/llm_wiki) 桌面应
 | `llmwiki_model_missing` | 状态读不出、没有选中的预设，或应有密钥的配置缺少密钥 | 在 LLM Wiki 设置 → LLM Models 配好提供方并选为 Ingest model |
 | `llmwiki_wrong_project` | `prepare()` 读不到当前项目，或它与知识库路径不同 | 在 LLM Wiki 中打开该知识库；xhs-wiki 停止本轮 |
 | `llmwiki_model_param_rejected` | 队列最终失败原文包含 `temperature` | 换模型或使用自定义提供方；Claude 5 的具体设置见 README |
-| `llmwiki_auth_failed` | 原文包含 `401`、`authentication` 或 `invalid x-api-key` | 在 LLM Wiki 中更新密钥 |
-| `llmwiki_quota` | 原文包含 `credit`、`balance` 或 `billing` | 到模型提供方处理余额或计费限制 |
+| `llmwiki_auth_failed` | 原文包含 `401`、`authentication` 或 `invalid x-api-key` | 在 LLM Wiki 中更新密钥；同时登记「待你处理」，更新后自动重新整理 |
+| `llmwiki_quota` | 原文包含 `credit`、`balance` 或 `billing` | 到模型提供方处理余额或计费限制；同时登记「待你处理」 |
 | `llmwiki_model_not_found` | 原文同时包含 `model` 与 `not_found` | 在 LLM Wiki 中核对模型名 |
+| `llmwiki_source_missing` | 来源文件不在 `raw/sources/xhs/`（早期版本导入的笔记或文件被删），立即判失败，不等待 | 查看该笔记的来源文件位置 |
 | `llmwiki_ingest_failed` | 其他队列最终失败 | 查看 LLM Wiki 任务队列 |
 | `llmwiki_record_unreadable` | cache 或 queue 连续两个轮询周期无法读取或外层形状不识别 | 保留待处理状态与原件，核对应用版本和记录格式 |
 | `llmwiki_state_missing` | 点击收紧权限时找不到状态文件 | 先打开一次 LLM Wiki |
