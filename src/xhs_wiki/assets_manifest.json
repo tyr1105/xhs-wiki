@@ -1,8 +1,8 @@
 {
   "xhs_downloader": {
-    "url": "https://codeload.github.com/JoeanAmier/XHS-Downloader/tar.gz/refs/tags/2.8",
-    "sha256": "6fc437a27de2850ce2babb392b0bc32b438d0d2a3eaa0a281077abb5964df957",
-    "extract_dir": "XHS-Downloader-2.8"
+    "url": "https://codeload.github.com/JoeanAmier/XHS-Downloader/tar.gz/refs/tags/2.9",
+    "sha256": "6b4ef61d6c9640f9f5bd801b3eadddd503439ca1c21e21c2bc4d2e9cb02764db",
+    "extract_dir": "XHS-Downloader-2.9"
   },
   "whisper": {
     "base": "https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/",

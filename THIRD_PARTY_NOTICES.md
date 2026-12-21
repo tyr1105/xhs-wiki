@@ -16,7 +16,7 @@ xhs-wiki 本身采用 [GPL-3.0-or-later](LICENSE) 许可证。本页说明可选
 
 | 组件 | 来源 | 许可证 |
 |---|---|---|
-| XHS-Downloader 2.8 | [JoeanAmier/XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader) | GPL-3.0 |
+| XHS-Downloader 2.9 | [JoeanAmier/XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader) | GPL-3.0 |
 | Whisper large-v3-turbo（CTranslate2 转换版权重） | [dropbox-dash/faster-whisper-large-v3-turbo](https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo)，原始模型 [openai/whisper-large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) | MIT |
 | SenseVoice int8 权重 | [sherpa-onnx 模型发布页](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)，原始模型 FunAudioLLM/SenseVoice | [FunASR Model License v1.1](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)（可免费使用、修改和分享，须注明来源并保留模型名） |
 | Silero VAD 权重 | [snakers4/silero-vad](https://github.com/snakers4/silero-vad) | MIT |
